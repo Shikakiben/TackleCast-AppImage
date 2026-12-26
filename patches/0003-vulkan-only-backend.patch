@@ -1,27 +1,23 @@
 diff --git a/src/render.rs b/src/render.rs
-index 70fbbdd..56d6ce6 100644
+index 03ebc1f..e932eb2 100644
 --- a/src/render.rs
 +++ b/src/render.rs
-@@ -71,13 +71,19 @@ impl Renderer {
-         gamma: f32,
-     ) -> Result<Self, RenderError> {
-         let size = window.inner_size();
--        // Prefer DX12 on Windows so that CUDA ↔ DX12 zero-copy interop works.
+@@ -139,12 +139,16 @@ impl Renderer {
+         crate::dxgi_compat::ensure_dxgi_compatibility();
+ 
+         // Prefer DX12 on Windows so that CUDA ↔ DX12 zero-copy interop works.
 -        // Fall back to all backends if DX12 isn't available.
 +        // The renderer is Vulkan-only on Linux: wgpu::Backends::all() also
-+        // offers GL, and wgpu then picks a GL adapter that lacks the features
-+        // the compute pipeline needs ("The selected version doesn't support
-+        // Features(BUFFER_STORAGE | COMPUTE_SHADER | DYNAMIC_ARRAY_SIZE)",
-+        // followed by "Parent device is lost"). Asking for Vulkan explicitly
-+        // makes wgpu select the Vulkan adapter, including lavapipe.
-         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
++        // offers GL, which loads EGL and lets wgpu pick a GL adapter over
++        // Vulkan (including lavapipe), where the compute pipeline used by the
++        // renderer fails. Asking for Vulkan explicitly makes the backend
++        // deterministic and mirrors the explicit DX12 request on Windows.
+         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
              backends: if cfg!(windows) {
-+                // Prefer DX12 on Windows so that CUDA <-> DX12 zero-copy
-+                // interop works.
                  wgpu::Backends::DX12
              } else {
 -                wgpu::Backends::all()
 +                wgpu::Backends::VULKAN
              },
-             ..Default::default()
+             ..wgpu::InstanceDescriptor::new_with_display_handle(Box::new(window.clone()))
          });

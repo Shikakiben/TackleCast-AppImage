@@ -54,14 +54,16 @@ Two small upstream patches are applied at build time — see
 1. **0001** stores settings and logs under `$XDG_CONFIG_HOME` /
    `$XDG_STATE_HOME` instead of next to the executable, which is a read-only
    mount inside an AppImage.
-2. **0002** applies the window icon on Linux (upstream only does it on Windows).
-3. **0003** requests the Vulkan wgpu backend explicitly on Linux instead of
+2. **0003** requests the Vulkan wgpu backend explicitly on Linux instead of
    letting wgpu fall back to GL, which cannot render this app's shader.
+
+(Upstream 3.0.0 now sets the window icon on Linux itself, so the former
+0002 window-icon patch is no longer needed.)
 
 ## Building
 
-The AppImage is built from the TackleCast source tag listed in
-`LATEST_VERSION`, using upstream's pinned FFmpeg 8.1.3 recipe (Arch ships
+The AppImage is built from the latest stable TackleCast release tag that has a
+Linux archive, using upstream's pinned FFmpeg 8.1.3 recipe (Arch ships
 FFmpeg 9, which `ffmpeg-next` 8 cannot compile against).
 
 ---

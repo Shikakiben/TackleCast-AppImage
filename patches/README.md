@@ -1,9 +1,9 @@
 # Patchs TackleCast-AppImage
 
-Les trois patchs sont **applicatifs** (règle `appimage-workflow.md` §« solutions
-officielles d'abord ») : aucun hook quick-sharun ne peut les remplacer. Tous sont
-aussi de bons candidats de PR upstream, car ils corrigent un comportement fautif
-hors AppImage.
+Cibles : TackleCast **v3.0.0** (2026-12-26). Les patchs sont **applicatifs**
+(règle `appimage-workflow.md` §« solutions officielles d'abord ») : aucun hook
+quick-sharun ne peut les remplacer. Tous sont aussi de bons candidats de PR
+upstream, car ils corrigent un comportement fautif hors AppImage.
 
 Ordre d'application imposé dans `get-dependencies.sh`, avec vérification `grep`
 après chaque patch : si upstream réécrit ces zones, le build casse franchement
@@ -11,9 +11,10 @@ au lieu de produire une AppImage silencieusement cassée.
 
 ## 0001 — settings et logs en XDG (obligatoire)
 
-`src/settings.rs` et `src/logger.rs` écrivaient `tacklecast_settings.json` et
-`logs/` **à côté de l'exécutable**. Dans une AppImage c'est le montage DwarFS en
-lecture seule, et un paquet système est root-owned.
+`src/settings.rs` (`settings_path()`) et `src/logger.rs` (`logs_dir()`)
+écrivaient `tacklecast_settings.json` et `logs/` **à côté de l'exécutable**.
+Dans une AppImage c'est le montage DwarFS en lecture seule, et un paquet
+système est root-owned.
 
 **Reproduit, pas supposé** (2026-11-04, conteneur Arch, dossier `chmod a-w`, `su tester`) :
 
@@ -30,15 +31,20 @@ Cibles : `$XDG_CONFIG_HOME/tacklecast/tacklecast_settings.json` et
 puis dossier de l'exe si aucun `HOME`. Les builds debug gardent le comportement
 upstream (`./logs`, `./…settings.json`) pour ne pas surprendre les développeurs.
 
-## 0002 — icône de fenêtre sous Linux
+Toujours nécessaire en v3.0.0 : `src/settings.rs:674` et `src/logger.rs:100`
+utilisent encore `current_exe()` en release. À noter : v3.0.0 ajoute des écrits
+optionnels à côté de l'exe pour les diagnostics de frame generation
+(`recordings/`, `src/main.rs:826`, et `framegen_bench_report.json`,
+`src/main.rs:474`) ; non couverts par ce patch.
 
-`src/main.rs` n'appliquait l'icône que dans un bloc `#[cfg(target_os = "windows")]`
-(ressource de l'exe). Sous Linux la fenêtre n'avait donc aucune icône (barre des
-tâches, Alt-Tab). Le patch ajoute `set_window_icon()` qui décode `assets/icon.png`
-via la crate `image` — **déjà une dépendance upstream**, donc aucun coût ajouté.
+## 0002 — icône de fenêtre sous Linux : SUPPRIMÉ (obsolète en v3.0.0)
 
-No-op attendu sous Wayland (le protocole ne permet pas de définir l'icône ; elle
-vient du `.desktop`).
+En v2.2.0 le patch ajoutait `set_window_icon()` dans `src/main.rs` parce que
+l'icône n'était appliquée que sous Windows. **Upstream v3.0.0 le fait
+maintenant lui-même** : `src/ui.rs:222-231` décode `assets/icon.png` /
+`assets/icon-classic.png` selon le thème et appelle
+`window.set_window_icon(Some(icon))` sur toutes les plateformes. Le patch a été
+retiré du dépôt ; il ne faut pas le réintroduire.
 
 ## 0003 — demander explicitement le backend Vulkan
 
@@ -46,7 +52,14 @@ vient du `.desktop`).
 `all()` par `wgpu::Backends::VULKAN`. Ce n'est **pas** dire que le code upstream
 est faux : en natif il marche. C'est rendre l'empaquetage **reproductible**.
 
-### La chaîne réelle, vérifiée brique par brique
+En v3.0.0 l'API wgpu est passée à wgpu 29 :
+`wgpu::Instance::new(wgpu::InstanceDescriptor { backends: …, ..InstanceDescriptor::new_with_display_handle(...) })`.
+Le patch est réécrit pour cette API. `WGPU_BACKEND` ne peut pas remplacer le
+patch : wgpu 29 ne lit cette variable que via `InstanceDescriptor::with_env()` /
+`from_env()`, et l'app appelle `new_with_display_handle` sans `with_env()`
+(vérifié dans les sources wgpu 29.0.4).
+
+### La chaîne réelle, vérifiée brique par brique (mesures wgpu 24 / v2.2.0)
 
 1. Avec `all()`, wgpu essaie GL en plus de Vulkan. Sous X11 le backend GL crée une
    instance EGL, donc le binaire **charge `libEGL.so.1`** au démarrage.
@@ -75,6 +88,11 @@ En résumé : l'AppImage **s'auto-empoisonne**. L'app charge EGL, l'empaqueteur
 l'embarque, et EGL rend le backend GL permanent - donc préféré au Vulkan qui
 fonctionne.
 
+⚠️ En v3.0.0 (wgpu 29), la préférence GL et le bug `indirect-validation` exacts
+sont **à re-mesurer** : le patch reste en place car `Backends::all()` est
+toujours là et wgpu 29 garde `gles` par défaut, mais le symptôme précis peut
+avoir changé.
+
 ### Pourquoi le patch est le bon point de coupe
 
 Un binaire nu ne charge jamais EGL (`readelf -d` : ni libEGL ni libGL) et
@@ -94,11 +112,12 @@ demandé, donc jamais chargé, donc jamais déployé. Vérifié sur les logs de 
 `DEPLOY_OPENGL=0` ne suffit pas : la collecte `LD_DEBUG` embarque EGL de toute
 façon (`quick-sharun.sh:1306` déploie dri/gbm/gallium dès `DEPLOY_VULKAN=1`, et
 la collecte ajoute le reste). `WGPU_BACKEND=vulkan` ne fonctionne pas non plus :
-wgpu 24 ne lit cette variable que dans `Backends::with_env()`, que l'app n'appelle
-pas. Enfin, `CROSS_LIBC_DLOPEN=0` supprimerait la collecte de l'hôte et casserait
-les drivers de l'utilisateur.
+wgpu ne lit cette variable que dans `Backends::with_env()` (ou
+`InstanceDescriptor::with_env()`), que l'app n'appelle pas. Enfin,
+`CROSS_LIBC_DLOPEN=0` supprimerait la collecte de l'hôte et casserait les
+drivers de l'utilisateur.
 
-### Mesures
+### Mesures (v2.2.0 / wgpu 24)
 
 | Configuration | Résultat |
 |---|---|
@@ -108,10 +127,13 @@ les drivers de l'utilisateur.
 
 Validé en CI réelle : run vert avec `Rendered 44.6 fps`.
 
-## Vérifications faites avant de figer les patchs
+## Vérifications faites avant de figer les patchs (2026-12-26, v3.0.0)
 
-- Les trois s'appliquent proprement sur un clone vierge du tag `v2.2.0`.
-- `cargo build --release --locked` OK avec les trois patchs (Rust 1.99.1, FFmpeg 8.1.3).
-- `cargo fmt --all --check` OK.
-- Cas d'échec initial 0001 rejoué : plus de `Permission denied`.
-- 0003 validé par A/B local **et** par la CI.
+- Les deux patchs s'appliquent proprement (`git apply --check`) sur un clone
+  vierge du tag `v3.0.0`.
+- `cargo fmt --all --check` OK après application (dans `get-dependencies.sh`).
+- Build complet + AppImage OK dans le conteneur CI (`ghcr.io/pkgforge-dev/archlinux`
+  + script `anylinux-setup-action`), sans ICD Vulkan hôte :
+  `./TackleCast-3.0.0-anylinux-x86_64.AppImage --test-nv12` sous Xvfb →
+  `render summary: 144.1 rendered fps, 48.8 uploaded fps`.
+  Logs/settings bien écrits sous `XDG_STATE_HOME` / `XDG_CONFIG_HOME` (0001).

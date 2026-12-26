@@ -1,8 +1,8 @@
 diff --git a/src/logger.rs b/src/logger.rs
-index 6cc4155..773a5e5 100644
+index 79c8b6d..15f0891 100644
 --- a/src/logger.rs
 +++ b/src/logger.rs
-@@ -97,14 +97,9 @@ fn prune_old_logs(logs_dir: &Path) -> std::io::Result<()> {
+@@ -99,14 +99,9 @@ fn prune_old_logs(logs_dir: &Path) -> std::io::Result<()> {
  
  fn logs_dir() -> PathBuf {
      if cfg!(debug_assertions) {
@@ -21,10 +21,10 @@ index 6cc4155..773a5e5 100644
 +    crate::settings::logs_path()
  }
 diff --git a/src/settings.rs b/src/settings.rs
-index e2dca74..eccdd57 100644
+index fb4765d..b2310b2 100644
 --- a/src/settings.rs
 +++ b/src/settings.rs
-@@ -327,19 +327,50 @@ pub fn get_capture_config(
+@@ -671,19 +671,50 @@ pub fn get_capture_config(
      }
  }
  
@@ -79,4 +79,4 @@ index e2dca74..eccdd57 100644
 +    }
  }
  
- fn default_audio_index() -> i32 {
+ fn default_true() -> bool {

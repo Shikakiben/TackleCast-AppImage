@@ -21,7 +21,7 @@ echo "---------------------------------------------------------------"
 #   DEPLOY_VULKAN_ALL has nothing to bundle (measured: without it the packaged
 #   AppImage fails with "renderer initialization failed ... Parent device is
 #   lost" because only the GL-indirect virtio ICD is available).
-# - patch, git: source checkout and the two patches
+# - patch, git: source checkout and the patches
 pacman -Syu --noconfirm \
 	base-devel \
 	rust \
@@ -57,15 +57,42 @@ get-debloated-pkgs --add-common --prefer-nano ! llvm-libs
 
 echo "Fetching TackleCast..."
 echo "---------------------------------------------------------------"
-VERSION=$(cat ./LATEST_VERSION)
 REPO=https://github.com/SaltedByte/TackleCast.git
 
-# The tag is preferred (reproducible); fall back to main if upstream ever drops
-# a tag, as anylinux-setup-action templates commonly do.
-if ! git clone --depth 1 --branch "v$VERSION" "$REPO" ./src; then
-	echo "Tag v$VERSION not found, falling back to main" >&2
-	git clone --depth 1 "$REPO" ./src
-fi
+# Discover the release ourselves instead of reading ./LATEST_VERSION.
+# LATEST_VERSION is written by make-stable-appimage-release from the appinfo of
+# the build, which comes from ~/version, which would come from LATEST_VERSION:
+# a closed loop that never looks at upstream, so the repository silently stayed
+# on 2.2.0 while upstream moved to 2.3.0 and 3.0.0.
+#
+# Skip prereleases (upstream has diagnostic tags such as
+# "diagnostics-linux-audio-drift-25") and any tag without a Linux archive.
+TAGS=$(git ls-remote --tags --refs "$REPO" \
+	| sed 's|.*refs/tags/||' \
+	| grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+	| sort -V -r) || {
+	echo "ERROR: cannot list tags of $REPO" >&2
+	exit 1
+}
+
+VERSION=
+for TAG in $TAGS; do
+	if ! curl -sfIL --max-time 30 \
+		"https://github.com/SaltedByte/TackleCast/releases/download/$TAG/TackleCast-Linux-x86_64.tar.gz" \
+		>/dev/null; then
+		echo "Skipping $TAG: no ready Linux archive for this release"
+		continue
+	fi
+	VERSION=${TAG#v}
+	break
+done
+[ -n "$VERSION" ]
+echo "Selected upstream version: $VERSION"
+
+git clone --depth 1 --branch "v$VERSION" "$REPO" ./src
+
+# The AppImage name, appinfo and the release tag all come from ~/version
+# (read by pkgforge's appimagetool).
 echo "$VERSION" > ~/version
 
 echo "Building TackleCast $VERSION..."
@@ -105,15 +132,12 @@ ldconfig
 echo "Applying patches..."
 echo "---------------------------------------------------------------"
 patch -p1 -d ./src < ./patches/0001-xdg-settings-and-logs.patch
-patch -p1 -d ./src < ./patches/0002-linux-window-icon.patch
 patch -p1 -d ./src < ./patches/0003-vulkan-only-backend.patch
 
 # Fail loudly if upstream drift makes a patch silently useless.
 grep -q 'fn xdg_base_dir' ./src/src/settings.rs
 grep -q 'pub fn logs_path' ./src/src/settings.rs
 grep -q 'crate::settings::logs_path' ./src/src/logger.rs
-grep -q 'fn set_window_icon' ./src/src/main.rs
-grep -q 'set_window_icon(&window)' ./src/src/main.rs
 grep -q 'wgpu::Backends::VULKAN' ./src/src/render.rs
 
 # Keep upstream's own quality gate: a broken patch must never reach a release.
@@ -143,8 +167,9 @@ echo "---------------------------------------------------------------"
 # a distro package would do, and lets make-appimage.sh stay a plain
 # "ICON=/usr/share/... quick-sharun /usr/bin/tacklecast".
 install -Dm755 "$BIN" /usr/bin/tacklecast
-# Upstream's icon is 500x500, so it is not installed under a hicolor/512x512
-# name it does not match; pixmaps/ is the standard place for a single PNG.
+# The repo icon is 256x256: appimagetool's metadata SquashFS sidecar has a
+# fixed 128 KiB slot, and a 500x500 PNG (155 KB) overflows it at empaquetage
+# time. pixmaps/ is the standard place for a single PNG.
 install -Dm644 ./tacklecast.png /usr/share/pixmaps/tacklecast.png
 install -Dm644 ./tacklecast.desktop /usr/share/applications/tacklecast.desktop
 install -Dm644 ./LICENSE /usr/share/licenses/tacklecast/LICENSE

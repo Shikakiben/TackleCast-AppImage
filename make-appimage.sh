@@ -11,26 +11,22 @@ export ICON=/usr/share/pixmaps/tacklecast.png
 export DESKTOP=/usr/share/applications/tacklecast.desktop
 export STARTUPWMCLASS=tacklecast
 
-# Vulkan is mandatory: TackleCast renders only through wgpu/Vulkan
-# (src/render.rs: Backends::all(), no OpenGL fallback).
+# Vulkan is mandatory: patch 0003 asks wgpu for Backends::VULKAN only, with
+# no OpenGL fallback (the app's renderer targets Vulkan).
 #
 # DEPLOY_VULKAN_ALL=1 brings lavapipe (software Vulkan, from vulkan-swrast):
 # quick-sharun skips it by default ("libvulkan_lvp.so pulls in LLVM",
 # quick-sharun.sh:1334), but libLLVM is already bundled through libgallium, so
 # the extra cost is ~2 MiB.
 #
-# OpenGL is deliberately NOT deployed: with DEPLOY_OPENGL=1 the packaged app
-# dies on the first frame with
-#   "Conflicting samplers for _group_0_binding_1_fs"
-#   "Shader translation error ... A image was used with multiple samplers"
-# (the app binds two samplers to one texture, which naga rejects once the
-# shipped GL/gallium stack is in play).
+# OpenGL ends up deployed anyway: quick-sharun's dlopen scan sees the
+# libEGL/libGL names in the binary and enables DEPLOY_OPENGL on its own.
+# Harmless here because patch 0003 forces Vulkan, so wgpu never picks GL.
 #
-# Status: validated. The bare binary renders 56 fps, and the packaged AppImage
-# now renders too (55.2 fps measured end-to-end through ./AppImage --appimage-extract
-# then AppRun --test-nv12). Before patch 0003, the packaged run failed with
-# "Parent device is lost" because wgpu::Backends::all() picked a GL adapter;
-# patch 0003 asks for Vulkan explicitly.
+# Status: validated on v3.0.0. In the CI container (Arch, no host Vulkan ICD)
+# the AppImage renders lavapipe at 144.1 rendered fps / 48.8 uploaded fps
+# (log: "render summary", ./AppImage --test-nv12). Logs and settings are
+# written under XDG dirs thanks to patch 0001.
 export DEPLOY_VULKAN=1
 export DEPLOY_VULKAN_ALL=1
 
